@@ -55,7 +55,7 @@ export default function Header({
     <header
       className={[
         "fixed left-0 right-0 z-[60] h-16 bg-[#f5f5f5]/90 backdrop-blur supports-[backdrop-filter]:bg-[#f5f5f5]/70 transition-all",
-        isEmbedded ? "top-[56px]" : "top-0", // Shift down if embedded under Admin Nav
+        isEmbedded ? "top-16" : "top-0", // Shift down if embedded under Admin Nav
       ].join(" ")}
     >
       <div className="max-w-[1600px] mx-auto px-4 h-full">

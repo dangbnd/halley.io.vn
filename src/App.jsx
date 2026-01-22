@@ -877,7 +877,7 @@ export default function App({ isAdmin: isAdminProp = false, isEmbedded = false }
       <main
         className={[
           "max-w-[1600px] mx-auto px-4 pb-10",
-          isEmbedded ? "pt-[calc(4rem+56px)]" : "pt-16", // 4rem (16) + 56px (TopNav)
+          "pt-16", // Always 4rem (16) to clear the Header (which is 64px height)
         ].join(" ")}
       >
         <div className="pt-2" />
@@ -892,7 +892,7 @@ export default function App({ isAdmin: isAdminProp = false, isEmbedded = false }
         {quick && (
           <div
             ref={overlayRef}
-            className="fixed left-0 right-0 bottom-0 top-16 z-50 overflow-y-auto bg-[#f5f5f5]"
+            className={["fixed left-0 right-0 bottom-0 z-50 overflow-y-auto bg-[#f5f5f5]", isEmbedded ? "top-32" : "top-16"].join(" ")}
             role="dialog"
             aria-modal="true"
           >
