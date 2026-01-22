@@ -105,7 +105,6 @@ export default function AdminSheetView({ products, searchTerm = "", filterCatego
                         {rows.map((p, i) => {
                             const rowNum = i + 1;
                             const img = p.image || (Array.isArray(p.images) ? p.images[0] : "");
-                            const tags = normalizeTags(p.tags).join(", ");
                             const desc = p.desc || p.description;
                             const isActive = p.active;
 
@@ -154,7 +153,7 @@ export default function AdminSheetView({ products, searchTerm = "", filterCatego
                                     </td>
 
                                     <td className="px-4 py-4 align-top text-gray-500">
-                                        {tags ? (
+                                        {p.tags ? (
                                             <div className="flex flex-wrap gap-1">
                                                 {normalizeTags(p.tags).map((t, idx) => (
                                                     <span key={idx} className="px-1.5 py-0.5 bg-gray-50 text-gray-500 rounded border border-gray-100 text-[10px]">

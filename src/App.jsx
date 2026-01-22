@@ -735,85 +735,68 @@ export default function App({ isAdmin: isAdminProp = false, isEmbedded = false }
   const related = useMemo(() => {
     if (!quick) return [];
 
-    // Respect current browse context: if the feed is filtered (search/category/tag),
-    // related items should also be selected from that filtered pool.
-    const pool = (String(q || "").trim() || String(selectedCategory || "").trim() ? list : products) || [];
+    // User requirement: "Related" must be the NEXT items in the SAME category (circular).
+    // It should NOT jump to a different category, even if the user is viewing "All".
 
-    const tQuick = normalizeTags(quick?.tags);
-    const catPath = deriveCategorySegs(quick).join(" > ");
+    // 1. Determine local context (Category > Tab > All)
+    const catSegs = deriveCategorySegs(quick);
+    const catPath = catSegs.join(" > ");
     const quickPid = pidOf(quick);
 
-    // ✅ If we can identify the exact category path of the current item,
-    // show ALL items in that same category (user expectation: "đủ nếu có").
-    // We still sort by tag overlap for nicer relevance, but we do NOT cap.
+    let pool = [];
+
     if (catPath) {
-      const sameCat = [];
-      for (const p of pool) {
-        if (!p) continue;
-        if (pidOf(p) === quickPid) continue;
-        if (deriveCategorySegs(p).join(" > ") === catPath) sameCat.push(p);
-      }
-      if (sameCat.length) {
-        if (tQuick.length) {
-          sameCat.sort((a, b) => {
-            const ta = normalizeTags(a?.tags);
-            const tb = normalizeTags(b?.tags);
-            let sa = 0,
-              sb = 0;
-            for (const t of tQuick) {
-              if (ta.includes(t)) sa += 1;
-              if (tb.includes(t)) sb += 1;
-            }
-            // higher tag overlap first; stable tie-breaker by pid
-            if (sb !== sa) return sb - sa;
-            return String(pidOf(a) || "").localeCompare(String(pidOf(b) || ""));
-          });
-        }
-        return sameCat;
+      // Strict category siblings
+      pool = (products || []).filter(p => deriveCategorySegs(p).join(" > ") === catPath);
+    }
+
+    // Fallback: if no category (or pool is just self), try grouping by Tab/Sheet
+    if (pool.length < 2) {
+      const tabKey = quick._tab_key || quick.type;
+      if (tabKey) {
+        pool = (products || []).filter(p => (p._tab_key || p.type) === tabKey);
       }
     }
 
-    const scored = [];
-    for (const p of pool) {
-      if (!p) continue;
-      if (pidOf(p) === quickPid) continue;
-
-      let score = 0;
-      if (catPath && deriveCategorySegs(p).join(" > ") === catPath) score += 2;
-
-      if (tQuick.length) {
-        const tp = normalizeTags(p?.tags);
-        for (const t of tQuick) {
-          if (tp.includes(t)) score += 3;
-        }
-      }
-
-      if (score > 0) scored.push({ p, score });
+    // Final fallback: if completely uncategorized, use full list
+    if (pool.length < 2) {
+      pool = [...(products || [])];
+    } else {
+      pool = [...pool];
     }
 
-    scored.sort((a, b) => b.score - a.score);
-    // Keep all scored results (no hard cap). If you later need a cap for very large datasets,
-    // implement pagination instead of slicing to avoid missing items.
-    const out = scored.map((x) => x.p);
+    // IMPORTANT: Sort naturally so "3D (1)" is followed by "3D (2)" not random DB order.
+    pool.sort((a, b) => {
+      const na = String(a?.name || "").trim();
+      const nb = String(b?.name || "").trim();
+      return na.localeCompare(nb, undefined, { numeric: true, sensitivity: "base" });
+    });
 
-    // fallback: if nothing matched, show first N excluding current
-    if (!out.length) {
-      for (const p of pool) {
-        if (pidOf(p) !== quickPid) out.push(p);
-      }
+    if (pool.length < 2) return [];
+
+    // 2. Find position in the sorted pool
+    const currentIndex = pool.findIndex((p) => pidOf(p) === quickPid);
+
+    if (currentIndex === -1) {
+      // Fallback if not found (e.g. data sync lag)
+      return pool.slice(0, 20);
     }
 
-    // last resort: if pool is too small, top up from full dataset
-    if (out.length < 20) {
-      for (const p of products || []) {
-        if (pidOf(p) === quickPid) continue;
-        if (out.some((x) => pidOf(x) === pidOf(p))) continue;
-        out.push(p);
+    // 3. Circular Slice: Get NEXT items, wrapping around.
+    // User wants "to the end" -> show essentially all siblings (limit 200).
+    const result = [];
+    const limit = Math.min(pool.length - 1, 200);
+
+    for (let i = 1; i <= limit; i++) {
+      const idx = (currentIndex + i) % pool.length;
+      const p = pool[idx];
+      if (pidOf(p) !== quickPid) {
+        result.push(p);
       }
     }
 
-    return out;
-  }, [quick, products, list, q, selectedCategory]);
+    return result;
+  }, [quick, products]);
 
   /* ---------------- Click tag in Detail ---------------- */
   // Pinterest behavior we want:
@@ -908,6 +891,7 @@ export default function App({ isAdmin: isAdminProp = false, isEmbedded = false }
                 onSearchTag={handleSearchTagFromQuickView}
                 onOpen={openQuick}
                 scrollContainerRef={overlayRef}
+                isAdmin={isAdmin}
               />
             </div>
           </div>

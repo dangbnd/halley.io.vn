@@ -32,6 +32,8 @@ const normProduct = (row) => ({
   banner: !!row.banner,
   tags: s(row.tags || ""),
   descriptionVisibility: row.descriptionVisibility, // Important field
+  _tab_key: row._tab_key,
+  _tab_gid: row._tab_gid,
 });
 
 const useCategories = (products) => useMemo(() => {

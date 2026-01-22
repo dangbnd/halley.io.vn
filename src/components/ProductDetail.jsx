@@ -110,6 +110,7 @@ function MainPinCard({
   activeTag,
   onClearTag,
   onSearchTag,
+  isAdmin,
 }) {
   const tags = useMemo(() => normalizeTags(product?.tags), [product?.tags]);
   const sizeRows = useMemo(() => buildSizeRows(product), [product]);
@@ -515,6 +516,7 @@ export default function ProductDetail({
                 images={images}
                 idx={idx}
                 setIdx={setIdx}
+                isAdmin={isAdmin}
               />
             );
           }

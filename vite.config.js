@@ -59,6 +59,43 @@ const localAuthPlugin = (env) => ({
         return;
       }
 
+      // Proxy for /api/admin/gs
+      if (req.url === "/api/admin/gs" && req.method === "POST") {
+        const target = env.GS_WEBAPP_URL || env.VITE_GS_WEBAPP_URL;
+        if (!target) {
+          res.statusCode = 500;
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify({ ok: false, error: "Missing GS_WEBAPP_URL in .env" }));
+          return;
+        }
+
+        let body = "";
+        req.on("data", (chunk) => (body += chunk));
+        req.on("end", async () => {
+          try {
+            // Forward to Google Script
+            const resp = await fetch(target, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: body, // forward raw body or parse/stringify
+            });
+            const txt = await resp.text();
+            console.log("[Proxy] Status:", resp.status);
+            console.log("[Proxy] Response Preview:", txt.slice(0, 500));
+
+            res.statusCode = resp.status;
+            res.setHeader("Content-Type", resp.headers.get("content-type") || "application/json");
+            res.end(txt);
+          } catch (e) {
+            console.error("GS Proxy Error:", e);
+            res.statusCode = 502;
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({ ok: false, error: String(e.message) }));
+          }
+        });
+        return;
+      }
+
       next();
     });
   },
