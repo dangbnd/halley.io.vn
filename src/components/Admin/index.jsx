@@ -6,7 +6,7 @@ import App from "../../App.jsx"; // Reuse the public app
 import { listSheet } from "./shared/sheets.js";
 import { readLS, writeLS } from "../../utils.js";
 import { ensureStableIds } from "../../utils/sanitizeProducts.js";
-import { fetchProductsFromTabs } from "../../services/sheets.multi.js";
+import { fetchProductsFromTabs, clearProductCache } from "../../services/sheets.multi.js";
 
 // Helper to normalized product data for Sheet View (similar to ProductsPanel)
 const safe = (x) => (Array.isArray(x) ? x.filter((v) => v && typeof v === "object") : []);
@@ -22,7 +22,9 @@ const parseMaybeJSON = (v) => {
 const normImages = (v) => Array.isArray(v) ? v : s(v).split(/[\n,|]\s*/).filter(Boolean);
 
 const normProduct = (row) => ({
-  _id: s(row.id), // Use _id for internal key to match App usage if needed, but Sheet view uses what it gets
+  // CRITICAL: _id must be unique per product. Prefer the source _id (from sheets.multi.js)
+  // which is already deduplicated as `id__gid` or `gid__row`. Fallback to row.id only if missing.
+  _id: s(row._id) || s(row.id) || `fallback__${s(row.name)}__${s(row._tab_gid)}__${s(row._row)}`,
   id: s(row.id),
   name: s(row.name).trim(),
   category: s(row.category).trim(),
@@ -47,7 +49,7 @@ const useCategories = (products) => useMemo(() => {
 }, [products]);
 
 
-function TopNav({ tab, setTab, searchTerm, setSearchTerm, filterCategory, setFilterCategory, categories }) {
+function TopNav({ tab, setTab, searchTerm, setSearchTerm, filterCategory, setFilterCategory, categories, onManualSync, isSyncing }) {
   const logout = async () => {
     try {
       await fetch("/api/admin/logout", { method: "POST", credentials: "include" });
@@ -140,9 +142,25 @@ function TopNav({ tab, setTab, searchTerm, setSearchTerm, filterCategory, setFil
         </div>
 
         <div className="flex items-center gap-4">
+          {/* Manual Sync Button */}
+          <button
+            onClick={onManualSync}
+            disabled={isSyncing}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${isSyncing
+              ? 'bg-blue-100 text-blue-400 cursor-not-allowed'
+              : 'bg-blue-50 text-blue-600 hover:bg-blue-100 border border-blue-200'
+              }`}
+            title="Đồng bộ dữ liệu từ Google Sheet"
+          >
+            <svg className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            {isSyncing ? 'Đang sync...' : 'Sync Sheet'}
+          </button>
+
           <div className="flex flex-col items-end">
             <span className="text-xs font-semibold text-gray-700">Admin Mode</span>
-            <span className="text-[10px] text-gray-500">v1.2.0</span>
+            <span className="text-[10px] text-gray-500">v1.3.0</span>
           </div>
           <button
             onClick={logout}
@@ -173,6 +191,7 @@ export default function AdminIndex() {
 
   // Data fetching for Sheet view
   const [products, setProducts] = useState(() => safe(readLS("products") || []));
+  const [isSyncing, setIsSyncing] = useState(false);
 
   // Filter state
   const [searchTerm, setSearchTerm] = useState("");
@@ -180,6 +199,41 @@ export default function AdminIndex() {
   const categories = useCategories(products);
 
   const verP = useRef("");
+  const syncRef = useRef(null); // Reference to sync function
+
+  // Manual sync function
+  const handleManualSync = async () => {
+    if (isSyncing) return;
+    setIsSyncing(true);
+
+    try {
+      // Clear cache first
+      clearProductCache();
+
+      // Force fetch fresh data
+      const list = await fetchProductsFromTabs({});
+
+      if (Array.isArray(list) && list.length > 0) {
+        const rows = safe(ensureStableIds(list)).map(normProduct);
+        setProducts(rows);
+        writeLS("products", rows);
+        console.log(`✅ Synced ${rows.length} products from Sheet`);
+      } else {
+        // Fallback
+        const data = await import("../../services/public.api.js").then(m => m.fetchBootstrap());
+        if (data?.products) {
+          const rows = safe(ensureStableIds(data.products)).map(normProduct);
+          setProducts(rows);
+          writeLS("products", rows);
+        }
+      }
+    } catch (e) {
+      console.error("Manual sync failed", e);
+      alert("Sync thất bại: " + e.message);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
 
   useEffect(() => {
     // Sync logic mirrored from App.jsx to fetch full product list (Google Sheets/API)
@@ -228,6 +282,8 @@ export default function AdminIndex() {
           searchTerm={searchTerm} setSearchTerm={setSearchTerm}
           filterCategory={filterCategory} setFilterCategory={setFilterCategory}
           categories={categories}
+          onManualSync={handleManualSync}
+          isSyncing={isSyncing}
         />
 
         <div className="flex-1 relative">

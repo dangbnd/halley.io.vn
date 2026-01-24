@@ -179,12 +179,13 @@ export default function AiTaggingTool({ products, onUpdateProduct }) {
 
     // --- Sync Logic ---
     const handleSyncRow = async (p) => {
-        const id = p.id;
+        const id = p.id || "";  // May be empty if Sheet doesn't have ID column
+        const row = p._row;     // Row number in Sheet (always available)
         const gid = p._tab_gid; // Need GID to know which sheet tab
         const tags = localTagsMap[p._id] || p.tags || "";
 
         if (!gid) {
-            alert(`Lỗi: Không tìm thấy Sheet GID cho sản phẩm ${id}`);
+            alert(`Lỗi: Không tìm thấy Sheet GID cho sản phẩm ${p.name || id}`);
             return;
         }
 
@@ -199,14 +200,16 @@ export default function AiTaggingTool({ products, onUpdateProduct }) {
                 body: JSON.stringify({
                     op: "update_tags",
                     id: id,
+                    row: row,  // Send row number for reliable matching
                     gid: gid,
-                    tags: tags // Sends the user-edited tags
+                    tags: tags
                 })
             });
 
             const json = await res.json();
 
-            if (json.ok || json.status === "success" || res.ok) {
+            // FIX: Check json.ok specifically, not just HTTP status
+            if (json.ok === true || json.status === "success") {
                 if (btn) btn.innerHTML = "✅";
 
                 // Update parent state immediately so p.tags reflects the synced truth
@@ -224,8 +227,10 @@ export default function AiTaggingTool({ products, onUpdateProduct }) {
                     }
                 }, 2000);
             } else {
-                throw new Error(json.error || "Failed");
+                // Show actual error from Apps Script
+                throw new Error(json.error || json.message || "Sync failed");
             }
+
 
         } catch (e) {
             console.error(e);

@@ -94,30 +94,39 @@ export async function generateTagsForImage(imageUrl, apiKey, model = "gemini-1.5
         throw new Error("Không thể tải ảnh để phân tích. Vui lòng thử ảnh khác.");
     }
 
-    const prompt = `Bạn là một chuyên gia thẻ (tagging) cho bánh kem. Hãy phân tích hình ảnh này thật kỹ.
+    const prompt = `Bạn là một chuyên gia gắn thẻ (tagging) cho bánh kem. Hãy phân tích hình ảnh này.
 
-    NHIỆM VỤ: Trả về danh sách các thẻ (tags) chính xác nhất, ngắn gọn, và KHÔNG TRÙNG LẶP.
+    ⚠️ QUAN TRỌNG: CHỈ TẬP TRUNG VÀO CHIẾC BÁNH CHÍNH!
+    - BỎ QUA hoàn toàn: chữ viết, biển hiệu, đồ vật xung quanh, phông nền, đĩa, bàn, tay người.
+    - KHÔNG đọc hay dịch bất kỳ chữ viết nào trong ảnh.
+    - Chỉ phân tích: hình dáng bánh, màu sắc bánh, trang trí TRÊN bánh.
 
-    BƯỚC 1: QUAN SÁT CHI TIẾT (Suy nghĩ thầm):
-    - Nhìn kỹ tên CON VẬT/NHÂN VẬT: Tai tròn 2 bên má (Khỉ), Tai tròn trên đỉnh (Gấu), Tai nhọn (Mèo), Logo xe (Oto).
-    - Phụ kiện đặc trưng: Vương miện -> Vương miện/Công chúa.
-    - MÀU SẮC CHỦ ĐẠO: Chỉ xét màu nền hoặc màu chiếm diện tích lớn nhất (>70%).
+    BƯỚC 1: XÁC ĐỊNH BÁNH (Suy nghĩ thầm):
+    - Hình dáng: tròn, vuông, 3D (con vật, nhân vật)
+    - Màu chủ đạo của bánh (>70% diện tích)
+    - Trang trí TRÊN bánh: con vật, nhân vật, hoa, vương miện...
 
-    BƯỚC 2: CHỌN TAG (Đầu ra):
-    - MÀU SẮC: CHỈ 1 màu chủ đạo nhất (VD: vàng). Bỏ qua màu chi tiết (trắng, cam, đen...).
-    - ĐỐI TƯỢNG: bé trai, bé gái, người yêu, doanh nghiệp...
-    - PHONG CÁCH: cute, sang trọng, hiện đại, 3D, vương miện...
-    - CHI TIẾT: Tên con vật (khỉ, gà, heo...), đồ vật (oto, bóng đá...).
+    BƯỚC 2: CHỌN TAG:
+    - MÀU SẮC: CHỈ 1 màu chủ đạo của bánh
+    - ĐỐI TƯỢNG (chỉ dựa vào trang trí TRÊN bánh):
+      + "bé trai": trang trí oto, robot, khủng long, bóng đá, siêu nhân...
+      + "bé gái": trang trí công chúa, unicorn, hoa, nơ hồng, búp bê...
+      + "tình yêu": có hình trái tim LỚN trên bánh, hình cặp đôi
+      + Không rõ -> KHÔNG thêm tag đối tượng
+    - PHONG CÁCH: cute, sang trọng, hiện đại, 3D, minimalist...
+    - CHI TIẾT: Tên con vật/nhân vật trên bánh (khỉ, gà, bò, Doremon...)
 
-    LUẬT CẤM (BLACKLIST):
-    - KHÔNG dùng: "bánh", "sinh nhật", "kem", "ngọt", "nến", "mũ", "nơ", "chữ".
-    - KHÔNG lặp lại từ. KHÔNG cụm từ dài dòng.
+    BLACKLIST (KHÔNG dùng):
+    - "bánh", "sinh nhật", "kem", "ngọt", "nến", "mũ", "nơ", "chữ", "yêu", "love"
+    - Bất kỳ từ nào đọc từ chữ viết trong ảnh
 
-    OUTPUT FORMAT (JSON ONLY):
+    OUTPUT (JSON):
     {
-        "reasoning": "Bánh màu vàng chủ đạo, hình con gà cute, dành cho bé trai",
-        "tags": "vàng, gà con, bé trai, cute, 3D"
+        "reasoning": "Bánh 3D hình con bò màu trắng, trang trí cute",
+        "tags": ["trắng", "bò", "cute", "3D"]
     }`;
+
+
 
     const body = {
         contents: [{
@@ -157,8 +166,15 @@ export async function generateTagsForImage(imageUrl, apiKey, model = "gemini-1.5
         try {
             const parsed = JSON.parse(text);
             console.log("AI Reason:", parsed.reasoning);
-            // Deduplicate and clean tags
-            const rawTags = parsed.tags.split(",").map(t => t.trim());
+
+            // Handle both array and string formats
+            let rawTags;
+            if (Array.isArray(parsed.tags)) {
+                rawTags = parsed.tags.map(t => String(t).trim());
+            } else {
+                rawTags = String(parsed.tags || "").split(",").map(t => t.trim());
+            }
+
             const uniqueTags = [...new Set(rawTags)].filter(t => t && t.length > 1);
             return uniqueTags;
         } catch (e) {

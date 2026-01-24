@@ -64,6 +64,9 @@ async function fetchGViz({ sheetId, gid }) {
       .replace(/^_|_$/g, "");
 
   const alias = {
+    // ID column - safe aliases only (avoid conflicts with other columns)
+    id: "id", stt: "id", product_id: "id",
+    // Name
     ten: "name", name: "name", title: "name",
     gia: "price", price: "price",
     hinh: "images", hinhanh: "images", image: "images", images: "images", img: "images",
@@ -76,6 +79,7 @@ async function fetchGViz({ sheetId, gid }) {
     tag: "tags", tags: "tags",
     order: "order", sapxep: "order", thu_tu: "order", thutu: "order", sort: "order"
   };
+
 
   const cols = rawCols.map((c) => alias[normKey(c)] || normKey(c) || c);
 

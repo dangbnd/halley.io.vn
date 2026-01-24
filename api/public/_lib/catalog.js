@@ -6,6 +6,9 @@ import { pidOf } from "../../_lib/pid.js";
 import { makeEtag } from "../../_lib/http.js";
 
 const PRODUCT_ALIAS = {
+  // ID column - safe aliases only (avoid conflicts with other columns)
+  id: "id", stt: "id", product_id: "id",
+  // Name
   ten: "name", name: "name", title: "name",
   gia: "price", price: "price",
   hinh: "images", hinhanh: "images", image: "images", images: "images", img: "images",
@@ -18,6 +21,7 @@ const PRODUCT_ALIAS = {
   tag: "tags", tags: "tags",
   order: "order", sapxep: "order", thu_tu: "order", thutu: "order", sort: "order",
 };
+
 
 const MENU_ALIAS = {
   key: "key", ma: "key", code: "key",

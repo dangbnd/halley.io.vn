@@ -40,7 +40,7 @@ export default function AdminSheetView({ products, searchTerm = "", filterCatego
             }
         }
 
-        // 3. Sort
+        // 3. Sort with natural ordering (3D (2) before 3D (10))
         filtered.sort((a, b) => {
             let valA, valB;
 
@@ -50,18 +50,22 @@ export default function AdminSheetView({ products, searchTerm = "", filterCatego
                 valB = parseInt(b.id, 10);
                 if (isNaN(valA)) valA = String(a._id || "");
                 if (isNaN(valB)) valB = String(b._id || "");
+
+                // Compare numbers or strings
+                if (typeof valA === "number" && typeof valB === "number") {
+                    return sortConfig.direction === "asc" ? valA - valB : valB - valA;
+                }
             } else {
-                valA = String(a[sortConfig.key] || "").toLowerCase();
-                valB = String(b[sortConfig.key] || "").toLowerCase();
+                valA = String(a[sortConfig.key] || "");
+                valB = String(b[sortConfig.key] || "");
             }
 
-            if (valA < valB) {
-                return sortConfig.direction === "asc" ? -1 : 1;
-            }
-            if (valA > valB) {
-                return sortConfig.direction === "asc" ? 1 : -1;
-            }
-            return 0;
+            // Use localeCompare with numeric option for natural sorting
+            const result = String(valA).localeCompare(String(valB), undefined, {
+                numeric: true,
+                sensitivity: 'base'
+            });
+            return sortConfig.direction === "asc" ? result : -result;
         });
         return filtered;
     }, [products, sortConfig, searchTerm, filterCategory]);
