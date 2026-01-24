@@ -45,10 +45,10 @@ export default function ProductList({ products = [], onImageClick, filter, colum
       // crash the tab when catalogs are big (Chrome "Renderer process gone").
       // A few screens of overscan is enough to feel smooth while keeping memory
       // bounded. We rely on shared caches (image loaded + aspect) to avoid flash.
-      overscan={4000}
+      overscan={1200}
       columns={columns}
       // estimate phần text/size dưới ảnh
-      estimateMetaHeight={48}
+      estimateMetaHeight={0}
       className="w-full"
       render={(p, meta, updateMeta) => (
         <div data-card>

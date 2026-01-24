@@ -51,11 +51,25 @@ export default async function handler(req, res) {
     body = {};
   }
 
+  // Security: Whitelist allowed fields to prevent injection
+  const allowedFields = ["op", "id", "gid", "tags", "row", "col", "value", "range"];
+  const sanitizedBody = {};
+  for (const key of allowedFields) {
+    if (body[key] !== undefined) {
+      // Sanitize string values
+      if (typeof body[key] === "string") {
+        sanitizedBody[key] = body[key].slice(0, 10000); // Limit string length
+      } else if (typeof body[key] === "number" || typeof body[key] === "boolean") {
+        sanitizedBody[key] = body[key];
+      }
+    }
+  }
+
   try {
     const r = await fetch(WEBAPP, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify(sanitizedBody),
     });
 
     const txt = await r.text();

@@ -1,10 +1,12 @@
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import AuthGuard from "./core/AuthGuard.jsx";
 import AdminSheetView from "./AdminSheetView.jsx";
+import AiTaggingTool from "./AiTaggingTool.jsx";
 import App from "../../App.jsx"; // Reuse the public app
 import { listSheet } from "./shared/sheets.js";
 import { readLS, writeLS } from "../../utils.js";
 import { ensureStableIds } from "../../utils/sanitizeProducts.js";
+import { fetchProductsFromTabs } from "../../services/sheets.multi.js";
 
 // Helper to normalized product data for Sheet View (similar to ProductsPanel)
 const safe = (x) => (Array.isArray(x) ? x.filter((v) => v && typeof v === "object") : []);
@@ -44,6 +46,7 @@ const useCategories = (products) => useMemo(() => {
   return ["ALL", ...Array.from(s).sort()];
 }, [products]);
 
+
 function TopNav({ tab, setTab, searchTerm, setSearchTerm, filterCategory, setFilterCategory, categories }) {
   const logout = async () => {
     try {
@@ -73,6 +76,15 @@ function TopNav({ tab, setTab, searchTerm, setSearchTerm, filterCategory, setFil
                 }`}
             >
               Dữ liệu (Sheet)
+            </button>
+            <button
+              onClick={() => setTab("magic")}
+              className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all duration-200 flex items-center gap-1.5 ${tab === "magic"
+                ? "bg-white text-purple-700 shadow-sm ring-1 ring-black/5"
+                : "text-gray-500 hover:text-purple-700 hover:bg-purple-50"
+                }`}
+            >
+              <span>✨</span> Magic Tags
             </button>
           </div>
 
@@ -147,7 +159,6 @@ function TopNav({ tab, setTab, searchTerm, setSearchTerm, filterCategory, setFil
   );
 }
 
-import { fetchProductsFromTabs } from "../../services/sheets.multi.js";
 
 export default function AdminIndex() {
   // Persist tab selection
@@ -232,6 +243,24 @@ export default function AdminIndex() {
                 products={products}
                 searchTerm={searchTerm}
                 filterCategory={filterCategory}
+              />
+            </div>
+          )}
+          {tab === "magic" && (
+            <div className="absolute inset-0 overflow-y-auto">
+              <AiTaggingTool
+                products={products}
+                onUpdateProduct={(id, patch) => {
+                  setProducts(prev => {
+                    const next = prev.map(p => {
+                      // match either _id or id
+                      if (p._id === id || p.id === id) return { ...p, ...patch };
+                      return p;
+                    });
+                    writeLS("products", next);
+                    return next;
+                  });
+                }}
               />
             </div>
           )}

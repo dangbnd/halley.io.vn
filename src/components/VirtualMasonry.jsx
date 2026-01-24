@@ -116,6 +116,28 @@ function clampSpan(span, cols) {
  * - getSpan?: (item, cols) => number  (optional; enables item spanning)
  * - scrollContainerRef?: React ref to a scrolling element (defaults to window)
  */
+const MasonryItemWrapper = React.memo(({ itemKey, it, p, meta, updateMeta, render, isStatic }) => {
+  // Memoize the updater to prevent prop thrashing
+  const onUpdate = useCallback((patch) => updateMeta(itemKey, patch), [itemKey, updateMeta]);
+
+  // Memoize the rendered child
+  const child = useMemo(() => render(it, meta, onUpdate), [it, meta, onUpdate, render]);
+
+  return (
+    <MeasuredItem
+      itemKey={itemKey}
+      x={p.x}
+      y={p.y}
+      w={p.w}
+      h={p.h}
+      onMeasure={isStatic ? null : (h) => updateMeta(itemKey, { h })}
+      isMeasured={!!meta?.h}
+    >
+      {child}
+    </MeasuredItem>
+  );
+});
+
 export default function VirtualMasonry({
   items = [],
   getKey,
@@ -123,18 +145,14 @@ export default function VirtualMasonry({
   gap = 12,
   overscan = 900,
   estimateMetaHeight = 92,
-  /** Force a fixed number of columns. Useful for Pinterest-like detail pages. */
   columns,
   className = "",
   getSpan,
   scrollContainerRef,
-  /**
-   * Optional: provide a stable estimate aspect ratio (width/height) for an item.
-   * This is used BEFORE any image loads, to prevent the "co cụm rồi bung" effect
-   * when filtering/switching categories.
-   */
   getEstimateRatio,
+  getEstimateMetaHeight,
 }) {
+  // ... (keep existing setup code, it's fine) ...
   const containerRef = useRef(null);
   const [containerW, setContainerW] = useState(() => GLOBAL_LAST_NONZERO_W || 0);
 
@@ -152,8 +170,6 @@ export default function VirtualMasonry({
   }, [containerW]);
   const effectiveW = containerW && containerW > 50 ? containerW : (lastNonZeroWRef.current || GLOBAL_LAST_NONZERO_W);
 
-  // Measure synchronously on mount (before paint) so we don't render a "white"
-  // frame with colW=0.
   useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -163,25 +179,16 @@ export default function VirtualMasonry({
 
   const { top: scrollTop, vh, scroller } = useRafScroll(scrollContainerRef);
 
-  // Virtualization window tuning:
-  // If overscan is too small, items that have already been seen get unmounted.
-  // When scrolling back up, they mount again and users perceive a "flash/reload".
-  // Keep overscan at least ~2.5 view-heights to mount items early (offscreen)
-  // before the user reaches them.
   const effectiveOverscan = useMemo(() => {
     const base = Number(overscan);
     const o = Number.isFinite(base) ? base : 0;
-    const dyn = (Number(vh) || 0) * 2.5;
+    const dyn = (Number(vh) || 0) * 1.5; // Reduced from 2.5 to 1.5 for performance
     return Math.max(o, dyn, 0);
   }, [overscan, vh]);
 
-  // The container's top offset inside the scroller. This may change if
-  // something above it reflows (fonts/images/ticker). We track it proactively
-  // to keep virtualization calculations correct.
   const containerTopRef = useRef(0);
   const [containerTop, setContainerTop] = useState(0);
 
-  // Meta cache: { [key]: { h?: number, ratio?: number } }
   const metaRef = useRef(new Map());
   const [metaTick, setMetaTick] = useState(0);
   const bumpMeta = useCallback(() => setMetaTick((x) => x + 1), []);
@@ -218,16 +225,9 @@ export default function VirtualMasonry({
 
   const cols = useMemo(() => {
     const n = Number(columns);
-
-    // If columns is explicitly provided, respect it.
     if (Number.isFinite(n) && n > 0) return Math.max(1, Math.floor(n));
-
-    // UX fix: when the feed has only 1 item (e.g. search result),
-    // keeping 2+ columns can place the lone card in the "right" column
-    // depending on prior measurements/layout. Force a single column.
     const len = Array.isArray(items) ? items.length : 0;
     if (len <= 1) return 1;
-
     return pickColumns(effectiveW || 0);
   }, [effectiveW, columns, items]);
 
@@ -250,19 +250,21 @@ export default function VirtualMasonry({
     };
 
     const widthOfSpan = (span) => {
-      // span columns + internal gaps
       return colW ? colW * span + gap * (span - 1) : 0;
     };
 
     const estimate = (key, span, it) => {
       const m = metaRef.current.get(key) || {};
-      // Prefer measured ratio, else caller-provided estimate, else fallback 1.
       const ratioFromCaller =
         typeof getEstimateRatio === "function" ? Number(getEstimateRatio(it, key)) : NaN;
       const ratio = m.ratio || (Number.isFinite(ratioFromCaller) && ratioFromCaller > 0 ? ratioFromCaller : 1);
       const w = widthOfSpan(span) || 320;
       const imgH = w / ratio;
-      return imgH + estimateMetaHeight;
+      // Per-item meta height: use function if provided, else fall back to fixed value
+      const metaH = typeof getEstimateMetaHeight === "function"
+        ? (Number(getEstimateMetaHeight(it, key)) || 0)
+        : estimateMetaHeight;
+      return imgH + metaH;
     };
 
     for (let i = 0; i < items.length; i++) {
@@ -272,8 +274,6 @@ export default function VirtualMasonry({
       const m = metaRef.current.get(key) || {};
       const h = m.h || estimate(key, span, it);
 
-      // Choose the best starting column for this span:
-      // evaluate all contiguous spans and pick the placement with minimal resulting y.
       let bestStart = 0;
       let bestY = Infinity;
 
@@ -285,13 +285,10 @@ export default function VirtualMasonry({
           bestY = y;
           bestStart = start;
         } else if (Math.abs(y - bestY) <= 0.5 && start < bestStart) {
-          // tie-break to the left to keep the "main pin" anchored left
           bestStart = start;
         }
       }
 
-      // Safety: keep the very first placed item anchored left.
-      // (When filtering down to a single result, this prevents "lone card on the right".)
       if (i === 0) bestStart = 0;
 
       const x = bestStart * (colW + gap);
@@ -305,8 +302,7 @@ export default function VirtualMasonry({
 
     const totalH = Math.max(...heights, 0);
     return { pos, totalH };
-    // metaTick is required so measured heights/ratios recompute layout
-  }, [items, getKey, cols, colW, gap, estimateMetaHeight, metaTick, getSpan, getEstimateRatio]);
+  }, [items, getKey, cols, colW, gap, estimateMetaHeight, metaTick, getSpan, getEstimateRatio, getEstimateMetaHeight]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -316,16 +312,13 @@ export default function VirtualMasonry({
     const measure = () => {
       raf = 0;
       const r = el.getBoundingClientRect();
-
       let next;
       if (scroller === window) {
         next = (window.scrollY || 0) + r.top;
       } else {
         const sr = scroller.getBoundingClientRect();
-        // offset of container inside scroller scroll content
         next = (scroller.scrollTop || 0) + (r.top - sr.top);
       }
-
       if (Math.abs(next - containerTopRef.current) > 1) {
         containerTopRef.current = next;
         setContainerTop(next);
@@ -337,22 +330,15 @@ export default function VirtualMasonry({
       raf = requestAnimationFrame(measure);
     };
 
-    // initial
     schedule();
-
-    // Listen to scroll/resize on the correct scroller
     if (scroller === window) {
       window.addEventListener("resize", schedule, { passive: true });
       window.addEventListener("scroll", schedule, { passive: true });
-
-      // Layout shifts above can change our top without a resize; observing body
-      // is a pragmatic way to keep the value fresh.
       let ro;
       if (typeof ResizeObserver !== "undefined") {
         ro = new ResizeObserver(schedule);
         ro.observe(document.body);
       }
-
       return () => {
         if (raf) cancelAnimationFrame(raf);
         window.removeEventListener("resize", schedule);
@@ -360,16 +346,13 @@ export default function VirtualMasonry({
         if (ro) ro.disconnect();
       };
     }
-
     scroller.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule, { passive: true });
-
     let ro;
     if (typeof ResizeObserver !== "undefined") {
       ro = new ResizeObserver(schedule);
       ro.observe(scroller);
     }
-
     return () => {
       if (raf) cancelAnimationFrame(raf);
       scroller.removeEventListener("scroll", schedule);
@@ -406,26 +389,36 @@ export default function VirtualMasonry({
         }}
       >
         {visible.map(({ key, it, p, meta }) => (
-          <MeasuredItem key={key} itemKey={key} x={p.x} y={p.y} w={p.w} h={p.h} onMeasure={(h) => updateMeta(key, { h })}>
-            {render(it, meta, (patch) => updateMeta(key, patch))}
-          </MeasuredItem>
+          <MasonryItemWrapper
+            key={key}
+            itemKey={key}
+            it={it}
+            p={p}
+            meta={meta}
+            updateMeta={updateMeta}
+            render={render}
+            isStatic={estimateMetaHeight === 0}
+          />
         ))}
       </div>
     </div>
   );
 }
 
-function MeasuredItem({ itemKey, x, y, w, h, onMeasure, children }) {
-  const ref = useRef(null);
+function MeasuredItem({ itemKey, x, y, w, h, onMeasure, isMeasured, children }) {
+  const outerRef = useRef(null);
+  const innerRef = useRef(null);
 
   useLayoutEffect(() => {
-    const el = ref.current;
+    if (!onMeasure) return; // SKIP OBSERVER IF NO HANDLER
+    // Measure the INNER content wrapper to get accurate height
+    const el = innerRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     let raf = 0;
     const ro = new ResizeObserver(() => {
       const nextH = el.getBoundingClientRect().height;
       if (raf) cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => onMeasure?.(nextH));
+      raf = requestAnimationFrame(() => onMeasure(nextH));
     });
     ro.observe(el);
     return () => {
@@ -436,16 +429,19 @@ function MeasuredItem({ itemKey, x, y, w, h, onMeasure, children }) {
 
   return (
     <div
-      ref={ref}
+      ref={outerRef}
       style={{
         position: "absolute",
         width: w,
-        minHeight: h, // Prevent collapse before content loads
-        transform: `translate3d(${x}px, ${y}px, 0)`,
+        // Only use minHeight before measurement; after measured, let content flow naturally
+        ...(isMeasured ? {} : { minHeight: h }),
+        transform: `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`, // round for crispness
         willChange: "transform",
       }}
     >
-      {children}
+      <div ref={innerRef}>
+        {children}
+      </div>
     </div>
   );
 }

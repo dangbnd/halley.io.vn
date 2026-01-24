@@ -126,6 +126,22 @@ function writeCache(key, data) {
   }
 }
 
+export function clearProductCache() {
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("hb_products_cache_v2__")) {
+        keys.push(k);
+      }
+    }
+    keys.forEach(k => localStorage.removeItem(k));
+    console.log("Cleared product cache", keys);
+  } catch (e) {
+    console.warn("Failed to clear cache", e);
+  }
+}
+
 /* ---------- Load nhiều tab sản phẩm ---------- */
 export async function fetchProductsFromTabs({ sheetId, tabs, normalize } = {}) {
   // Prefer PUBLIC API (server-side cached) for Pinterest-level speed.

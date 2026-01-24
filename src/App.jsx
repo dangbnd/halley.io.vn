@@ -229,10 +229,21 @@ function scrollToTopOnce() {
   } catch { }
 }
 
+// Fisher-Yates shuffle
+function shuffle(array) {
+  const arr = [...array]; // shallow copy to avoid mutating source if needed
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 export default function App({ isAdmin: isAdminProp = false, isEmbedded = false }) {
   const [products, setProducts] = useState(() => {
     const cached = readLS(LS.PRODUCTS, DATA.products || []);
-    return ensureStableIds(Array.isArray(cached) ? cached : []);
+    const safe = ensureStableIds(Array.isArray(cached) ? cached : []);
+    return shuffle(safe);
   });
   const [menuItems, setMenuItems] = useState(() => readLS(LS.MENU, []));
   const [q, setQ] = useState("");
@@ -252,9 +263,16 @@ export default function App({ isAdmin: isAdminProp = false, isEmbedded = false }
   // then keep syncing in background.
   useEffect(() => {
     fetchBootstrap().then((data) => {
+      // Only update from bootstrap if we get significantly more data
+      // This prevents fresh Admin updates from being overwritten by stale CDN cache
       if (data?.products) {
-        setProducts(ensureStableIds(data.products));
-        writeLS(LS.PRODUCTS, data.products);
+        const currentCount = Array.isArray(products) ? products.length : 0;
+        const newCount = Array.isArray(data.products) ? data.products.length : 0;
+        // Only update if bootstrap has more products OR if local is nearly empty
+        if (newCount > currentCount || currentCount < 10) {
+          setProducts(ensureStableIds(data.products));
+          writeLS(LS.PRODUCTS, data.products);
+        }
       }
       if (data?.menu) {
         setMenuItems(data.menu);
@@ -410,8 +428,40 @@ export default function App({ isAdmin: isAdminProp = false, isEmbedded = false }
           if (!looksValidForMasonry(safe)) {
             console.warn("sync produced invalid keys; forcing stable ids");
           }
-          setProducts(safe);
-          writeLS(LS.PRODUCTS, safe);
+
+          // STABLE UPDATE:
+          // Do NOT re-shuffle here. The user already saw a random order on mount 
+          // (from useState init). If we shuffle again now, the screen "jumps".
+          // Instead, we merge the new data into the EXISTING order.
+          setProducts(prev => {
+            const newMap = new Map(safe.map(p => [pidOf(p), p]));
+            const nextList = [];
+
+            // 1. Keep existing items in their current random order (updating data)
+            for (const oldP of prev) {
+              const id = pidOf(oldP);
+              if (newMap.has(id)) {
+                nextList.push(newMap.get(id));
+                newMap.delete(id);
+              }
+            }
+
+            // 2. Append truly new items (if any) at the end
+            // (These we can shuffle or just append; appending is safer for layout stability)
+            if (newMap.size > 0) {
+              nextList.push(...newMap.values());
+            }
+
+            // Optimization: if list is identical, return prev to skip render
+            // (But object refs changed, so React might re-render anyway. 
+            // The key is the ORDER stays the same).
+
+            // Side effect: Update cache with THIS stable order
+            // (So next F5 uses this order? No, F5 re-shuffles anyway. 
+            // Writing to LS here just ensures we have the latest data).
+            writeLS(LS.PRODUCTS, nextList);
+            return nextList;
+          });
         } else {
           // Keep previous cache (localStorage/DATA.products) intact.
           console.warn(

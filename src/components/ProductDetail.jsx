@@ -489,10 +489,9 @@ export default function ProductDetail({
         getEstimateRatio={getEstimateRatio}
         columns={cols}
         gap={16}
-        // Keep a few screens mounted (smooth) but avoid keeping hundreds of
-        // pins alive forever (can crash big categories).
-        overscan={4000}
-        estimateMetaHeight={56}
+        overscan={1200}
+        estimateMetaHeight={40}
+        getEstimateMetaHeight={(it) => (it?.__kind === "main" ? 250 : 40)}
         className="w-full"
         scrollContainerRef={scrollContainerRef}
         getSpan={(it, c) => {
